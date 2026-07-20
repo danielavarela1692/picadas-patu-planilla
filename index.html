@@ -393,15 +393,15 @@ const DATA = {
   ],
 
   stock: [
-    {insumo:"Bandeja 26 cm",stockDisponible:7,stockMinimo:10},
-    {insumo:"Bandeja 28 cm",stockDisponible:4,stockMinimo:10},
-    {insumo:"Bandeja 1 Kg",stockDisponible:9,stockMinimo:10},
-    {insumo:"Bandeja 2 Kg",stockDisponible:9,stockMinimo:10},
-    {insumo:"Bandeja 3 Kg",stockDisponible:2,stockMinimo:10},
-    {insumo:"Pinches",stockDisponible:127,stockMinimo:100},
-    {insumo:"Sticker",stockDisponible:117,stockMinimo:100},
-    {insumo:"Guantes",stockDisponible:64,stockMinimo:50},
-    {insumo:"Folleto",stockDisponible:58,stockMinimo:50}
+    {insumo:"Bandeja 26 cm",codigo:"ING014",stockDisponible:7,stockMinimo:10},
+    {insumo:"Bandeja 28 cm",codigo:"ING022",stockDisponible:4,stockMinimo:10},
+    {insumo:"Bandeja 1 Kg",codigo:"ING015",stockDisponible:9,stockMinimo:10},
+    {insumo:"Bandeja 2 Kg",codigo:"ING016",stockDisponible:9,stockMinimo:10},
+    {insumo:"Bandeja 3 Kg",codigo:"ING017",stockDisponible:2,stockMinimo:10},
+    {insumo:"Pinches",codigo:"ING019",stockDisponible:127,stockMinimo:100},
+    {insumo:"Sticker",codigo:"ING020",stockDisponible:117,stockMinimo:100},
+    {insumo:"Guantes",codigo:"ING018",stockDisponible:64,stockMinimo:50},
+    {insumo:"Folleto",codigo:"ING021",stockDisponible:58,stockMinimo:50}
   ],
 
   compras: [
@@ -548,10 +548,6 @@ function compraCostoUnitarioReal(c, idx){
   if (!total || !unidades) return num(c.costoPorUnidad);
   return total / unidades;
 }
-function stockCodigoFor(insumoNombre){
-  const ing = state.ingredientes.find(i => i.nombre.trim().toLowerCase() === insumoNombre.trim().toLowerCase());
-  return ing ? ing.codigo : '';
-}
 
 function computeAll(){
   const c = { ingCosto:[], ingCompras:[], ingStockActual:[], ingStockMin:[], ingEstado:[],
@@ -559,7 +555,7 @@ function computeAll(){
               pedidoIngrediente:[],
               prodCostoTotal:[], prodMargen:[], prodMargenPct:[],
               precioMenor:[], precioMayor:[],
-              stockEstado:[], stockCodigo:[],
+              stockEstado:[],
               comprasTotal:[], comprasUnitReal:[],
               cajaSaldo:[] };
 
@@ -618,7 +614,6 @@ function computeAll(){
 
   state.stock.forEach(s => {
     c.stockEstado.push(estadoStock(num(s.stockDisponible), num(s.stockMinimo)));
-    c.stockCodigo.push(stockCodigoFor(s.insumo));
   });
 
   state.compras.forEach((cm,i) => {
@@ -855,16 +850,16 @@ function renderPrecios(){
 function renderStock(){
   const rows = state.stock.map((s,i) => `
     <tr><td>${inputCell('stock',i,'insumo',s.insumo,{type:'text'})}</td>
+      <td>${inputCell('stock',i,'codigo',s.codigo,{type:'text'})}</td>
       <td class="num">${inputCell('stock',i,'stockDisponible',s.stockDisponible)}</td>
       <td class="num">${inputCell('stock',i,'stockMinimo',s.stockMinimo)}</td>
       <td>${computedCell('stock-'+i+'-D', pill(COMP.stockEstado[i]))}</td>
-      <td>${computedCell('stock-'+i+'-E', '<span class="code">'+esc(COMP.stockCodigo[i])+'</span>')}</td>
       <td><button class="del-btn" data-del="stock" data-idx="${i}" title="Eliminar fila">✕</button></td>
     </tr>`).join('');
   return `
-    <div class="sheet-head"><div><h2>Stock</h2><p>Insumos de packaging e insumos — alimenta a Ingredientes + costo.</p></div></div>
+    <div class="sheet-head"><div><h2>Stock</h2><p>Insumos de packaging e insumos — alimenta a Ingredientes + costo. El código es libre, lo asignás vos (por ejemplo para que coincida con el de Ingredientes + costo).</p></div></div>
     <div class="card"><div class="table-wrap"><table>
-      <thead><tr><th>Insumo</th><th>Disponible</th><th>Mínimo</th><th>Estado</th><th>Código</th><th></th></tr></thead>
+      <thead><tr><th>Insumo</th><th>Código</th><th>Disponible</th><th>Mínimo</th><th>Estado</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <div class="row-actions"><button class="btn primary" id="addStock">+ Agregar insumo</button></div>
@@ -1008,7 +1003,6 @@ function recalcAndPatch(){
 
   state.stock.forEach((s,i) => {
     setHTML('stock-'+i+'-D', pill(COMP.stockEstado[i]));
-    setHTML('stock-'+i+'-E', '<span class="code">'+esc(COMP.stockCodigo[i])+'</span>');
   });
 
   state.compras.forEach((c,i) => {
@@ -1059,7 +1053,7 @@ const FIELD_LABELS = {
   'ingredientes.unidad':'Unidad', 'ingredientes.stockInicial':'Stock inicial',
   'ingredientes.stockMinimo':'Stock mínimo', 'ingredientes.costoUnitario':'Costo unitario',
   'receta.nombre':'Nombre', 'receta.unidad':'Unidad',
-  'stock.insumo':'Insumo', 'stock.stockDisponible':'Stock disponible', 'stock.stockMinimo':'Stock mínimo',
+  'stock.insumo':'Insumo', 'stock.codigo':'Código', 'stock.stockDisponible':'Stock disponible', 'stock.stockMinimo':'Stock mínimo',
   'compras.fecha':'Fecha', 'compras.proveedor':'Proveedor', 'compras.ingrediente':'Ingrediente',
   'compras.cantidad':'Cantidad', 'compras.unidadesPorPaquete':'Unidades por paquete',
   'compras.costoPorUnidad':'Costo por unidad', 'compras.costoTotal':'Costo total',
@@ -1231,7 +1225,7 @@ document.addEventListener('click', e => {
     recalcAndPatch(); logEvent('Agregó ingrediente en Ingredientes + costo'); rerenderSheet('ingredientes'); return;
   }
   if (e.target.id === 'addStock'){
-    state.stock.push({insumo:'',stockDisponible:0,stockMinimo:0});
+    state.stock.push({insumo:'',codigo:'',stockDisponible:0,stockMinimo:0});
     recalcAndPatch(); logEvent('Agregó insumo en Stock'); rerenderSheet('stock'); return;
   }
   if (e.target.id === 'addProducto'){
