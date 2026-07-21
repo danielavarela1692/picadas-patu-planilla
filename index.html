@@ -1426,4 +1426,118 @@ document.addEventListener('click', e => {
         setTimeout(() => { btn.textContent = originalLabel; }, 1800);
       } else {
         const area = el('pedidoCopyArea');
-        area
+        area.value = text;
+        area.hidden = false;
+        el('copyHint').hidden = false;
+        area.focus(); area.select();
+      }
+    });
+    return;
+  }
+});
+
+/* ---------- login ---------- */
+// Acceso simple para uso interno del equipo: no es seguridad real (cualquiera con
+// el código fuente de la página puede ver los hashes), solo evita que alguien
+// entre sin querer o por casualidad.
+const USERS = {
+  dvarela:   {hash:"ddf7f05a03c34a7ec635318e81b427642f1cce2ec19ca27273c38e0e17aec033", nombre:"Daniela"},
+  jciaburri: {hash:"92f953d3748394475c3fe9f115d00de36bdfdf3aa92613e5c21d995d9a6026f2", nombre:"Juan"},
+  sglink:    {hash:"f4be3d4913a8baa28c781df1533f2d843a6079144f01e7ed357c924181cce797", nombre:"Sara"}
+};
+const SESSION_KEY = "picadasPatuSession";
+
+async function sha256Hex(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,"0")).join("");
+}
+
+function initApp(){
+  buildTabs();
+  renderMain();
+  el('clockTag').textContent = new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});
+  renderLastEdit();
+}
+
+let currentUser = null;
+function currentUserName(){
+  if (!currentUser) return 'Sistema';
+  return USERS[currentUser] ? USERS[currentUser].nombre : currentUser;
+}
+function renderLastEdit(){
+  const bar = el('lastEditBar');
+  const line = el('lastEditLine');
+  if (!bar || !line) return;
+  if (!state.lastEdit){ bar.hidden = true; return; }
+  const text = 'Última edición: ' + state.lastEdit.user + ' — ' + state.lastEdit.text + ' (' + fmtTs(state.lastEdit.ts) + ')';
+  line.textContent = text;
+  line.title = text;
+  bar.hidden = false;
+}
+function setLastEdit(text){
+  state.lastEdit = {ts: Date.now(), user: currentUserName(), text};
+  saveState();
+  renderLastEdit();
+}
+
+function showApp(username){
+  currentUser = username;
+  el('loginScreen').hidden = true;
+  const root = el('appRoot');
+  root.hidden = false;
+  el('userLabel').textContent = 'Hola, ' + (USERS[username] ? USERS[username].nombre : username);
+  if (!root.dataset.initialized){
+    root.dataset.initialized = '1';
+    initApp();
+  }
+  startFirebaseSync();
+}
+
+el('togglePass').addEventListener('click', () => {
+  const input = el('loginPass');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  el('togglePass').textContent = show ? 'Ocultar' : 'Ver';
+});
+
+el('logoutBtn').addEventListener('click', () => {
+  currentUser = null;
+  localStorage.removeItem(SESSION_KEY);
+  el('appRoot').hidden = true;
+  el('loginScreen').hidden = false;
+  el('loginForm').reset();
+  el('loginPass').type = 'password';
+  el('togglePass').textContent = 'Ver';
+  el('loginUser').focus();
+});
+
+el('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const userRaw = el('loginUser').value.trim();
+  const user = userRaw.toLowerCase();
+  const pass = el('loginPass').value.trim();
+  const record = USERS[user];
+  const hash = record ? await sha256Hex(user + ':' + pass) : null;
+  if (record && hash === record.hash){
+    localStorage.setItem(SESSION_KEY, user);
+    el('loginError').hidden = true;
+    showApp(user);
+  } else {
+    el('loginError').hidden = false;
+    el('loginPass').value = '';
+    el('loginPass').focus();
+  }
+});
+
+/* ---------- init ---------- */
+const savedUser = localStorage.getItem(SESSION_KEY);
+if (savedUser && USERS[savedUser]){
+  showApp(savedUser);
+} else {
+  el('loginUser').focus();
+}
+})();
+</script>
+
+</body>
+</html>
