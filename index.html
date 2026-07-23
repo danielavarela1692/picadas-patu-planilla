@@ -270,6 +270,12 @@
   .pedido-item input{text-align:center; font-size:1rem; font-weight:700;}
   .pedido-kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:.7rem; padding:0 1.1rem 1.1rem;}
   .pedido-kpis .kpi{box-shadow:none; background:var(--surface-2);}
+  .price-cell{display:flex; flex-direction:column; align-items:flex-end; gap:.2rem; min-width:7rem;}
+  .price-tag{font-size:.66rem; white-space:nowrap;}
+  .price-tag.auto{color:var(--ink-faint);}
+  .price-tag.manual{color:var(--mustard);}
+  .price-reset{background:none; border:none; color:var(--mustard); font:inherit; font-size:.66rem; text-decoration:underline; cursor:pointer; padding:0;}
+  .price-reset:hover{color:var(--accent);}
   .kpi .label{font-size:.68rem; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-faint); font-weight:700;}
   .kpi .value{font-family:var(--serif); font-size:1.5rem; margin-top:.15rem; font-variant-numeric:tabular-nums;}
   .kpi .value.accent{color:var(--accent);}
@@ -484,6 +490,13 @@ function sizesList(){ return state.productos.map(p => p.codigo).filter(Boolean);
 
 const SEGMENTOS = ["Picada Fría","Picada Caliente","Viandas Calientes","Viandas Congeladas"];
 function sizesForSegmento(seg){ return state.productos.filter(p => p.codigo && p.segmento === seg).map(p => p.codigo); }
+function sizesSinSegmento(){ return state.productos.filter(p => p.codigo && !SEGMENTOS.includes(p.segmento)).map(p => p.codigo); }
+function nextProductCode(){
+  let n = state.productos.length + 1;
+  let code = 'PROD' + n;
+  while (state.productos.some(p => p.codigo === code)) { n++; code = 'PROD' + n; }
+  return code;
+}
 
 const DATA = {
   ingredientes: [
@@ -720,7 +733,7 @@ function computeAll(){
               recetaCostoBase:[], recetaCosto:[], recetaTotal:{},
               pedidoIngrediente:[],
               prodCostoTotal:[], prodMargen:[], prodMargenPct:[],
-              precioMenor:[], precioMayor:[],
+              precioMenor:[], precioMayor:[], precioMenorAuto:[], precioMayorAuto:[],
               stockEstado:[],
               comprasTotal:[], comprasUnitReal:[],
               cajaSaldo:[] };
@@ -768,14 +781,19 @@ function computeAll(){
 
   const menorMult = 1 + num(state.markup.menor) / 100;
   const mayorMult = 1 + num(state.markup.mayor) / 100;
+  const hasOverride = v => v !== null && v !== undefined && v !== '';
   state.productos.forEach(p => {
     const total = c.recetaTotal[p.codigo] || 0;
     c.prodCostoTotal.push(total);
     const precio = num(p.precioVenta);
     c.prodMargen.push(precio - total);
     c.prodMargenPct.push(precio > 0 ? (precio - total) / precio * 100 : 0);
-    c.precioMenor.push(total * menorMult);
-    c.precioMayor.push(total * mayorMult);
+    const autoMenor = total * menorMult;
+    const autoMayor = total * mayorMult;
+    c.precioMenor.push(hasOverride(p.precioMenorOverride) ? num(p.precioMenorOverride) : autoMenor);
+    c.precioMayor.push(hasOverride(p.precioMayorOverride) ? num(p.precioMayorOverride) : autoMayor);
+    c.precioMenorAuto.push(!hasOverride(p.precioMenorOverride));
+    c.precioMayorAuto.push(!hasOverride(p.precioMayorOverride));
   });
 
   state.stock.forEach(s => {
@@ -926,17 +944,22 @@ function renderIngredientes(){
 
 /* ---- Receta ---- */
 function renderReceta(){
+  const SIN_SEGMENTO = '__SIN_SEGMENTO__';
   const segFilter = state.recetaSegmentFilter || '';
   const prodFilter = state.recetaFilter || '';
-  const activeSizes = prodFilter ? [prodFilter] : (segFilter ? sizesForSegmento(segFilter) : sizesList());
+  const activeSizes = prodFilter ? [prodFilter] :
+    (segFilter === SIN_SEGMENTO ? sizesSinSegmento() : (segFilter ? sizesForSegmento(segFilter) : sizesList()));
   const isNarrowed = !!(prodFilter || segFilter);
 
   const segChips = ['<button class="filter-chip'+(!segFilter?' active':'')+'" data-segfilter="">Todos los segmentos</button>']
     .concat(SEGMENTOS.map(seg =>
       `<button class="filter-chip${segFilter===seg?' active':''}" data-segfilter="${esc(seg)}">${esc(seg)}</button>`
-    )).join('');
+    ))
+    .concat([`<button class="filter-chip${segFilter===SIN_SEGMENTO?' active':''}" data-segfilter="${SIN_SEGMENTO}">Sin segmento</button>`])
+    .join('');
 
-  const productsInScope = segFilter ? state.productos.filter(p => p.segmento === segFilter) : state.productos;
+  const productsInScope = segFilter === SIN_SEGMENTO ? state.productos.filter(p => !SEGMENTOS.includes(p.segmento))
+    : segFilter ? state.productos.filter(p => p.segmento === segFilter) : state.productos;
   const prodChips = ['<button class="filter-chip'+(!prodFilter?' active':'')+'" data-filter="">Todos</button>']
     .concat(productsInScope.filter(p => p.codigo).map(p =>
       `<button class="filter-chip${prodFilter===p.codigo?' active':''}" data-filter="${esc(p.codigo)}">${esc(p.nombre || p.codigo)}</button>`
@@ -944,8 +967,12 @@ function renderReceta(){
 
   const head = activeSizes.map(sz => `<th colspan="2">${sz}</th>`).join('');
   const sub = activeSizes.map(() => `<th>Cant.</th><th>Costo</th>`).join('');
-  const recetaEntries = state.receta.map((r,i) => ({r,i}))
+  let recetaEntries = state.receta.map((r,i) => ({r,i}))
     .filter(({r}) => !isNarrowed || activeSizes.some(sz => num(r.cant[sz]) > 0));
+  if (isNarrowed && !recetaEntries.length){
+    // todavía no hay ninguna cantidad cargada para este filtro: mostramos todos los ingredientes para poder empezar
+    recetaEntries = state.receta.map((r,i) => ({r,i}));
+  }
   const rows = recetaEntries.map(({r,i}) => {
     const cells = activeSizes.map(sz => `
       <td class="num">${inputCell('receta',i,'cant.'+sz,r.cant[sz])}</td>
@@ -1014,13 +1041,35 @@ function renderReceta(){
 }
 
 /* ---- Lista de precios ---- */
+function priceCellHtml(i, field, autoFlag, autoValue, overrideValue){
+  const val = autoFlag ? Math.round(autoValue) : overrideValue;
+  const tag = autoFlag
+    ? `<small class="price-tag auto">automático</small>`
+    : `<small class="price-tag manual">manual · <button class="price-reset" data-resetfield="${field}" data-idx="${i}" type="button">↺ volver a automático</button></small>`;
+  return `<div class="price-cell">${inputCell('productos', i, field, val)}${tag}</div>`;
+}
+function updatePriceCell(i, field, autoFlag, autoValue){
+  const input = document.querySelector('[data-arr="productos"][data-idx="'+i+'"][data-field="'+field+'"]');
+  if (!input) return;
+  if (autoFlag && document.activeElement !== input) input.value = Math.round(autoValue);
+  const cell = input.closest('.price-cell');
+  const tag = cell ? cell.querySelector('.price-tag') : null;
+  if (!tag) return;
+  if (autoFlag){
+    tag.className = 'price-tag auto';
+    tag.textContent = 'automático';
+  } else {
+    tag.className = 'price-tag manual';
+    tag.innerHTML = 'manual · <button class="price-reset" data-resetfield="'+field+'" data-idx="'+i+'" type="button">↺ volver a automático</button>';
+  }
+}
 function renderPrecios(){
   const rows = state.productos.map((p,i) => `
-    <tr><td><span class="code">${esc(p.codigo)}</span></td>
-      <td class="num">${computedCell('lp-'+i+'-menor', fmtMoney(COMP.precioMenor[i]))}</td>
-      <td class="num">${computedCell('lp-'+i+'-mayor', fmtMoney(COMP.precioMayor[i]))}</td></tr>`).join('');
+    <tr><td><span class="code">${esc(p.codigo)}</span> ${esc(p.nombre)}</td>
+      <td class="num">${priceCellHtml(i, 'precioMenorOverride', COMP.precioMenorAuto[i], COMP.precioMenor[i], p.precioMenorOverride)}</td>
+      <td class="num">${priceCellHtml(i, 'precioMayorOverride', COMP.precioMayorAuto[i], COMP.precioMayor[i], p.precioMayorOverride)}</td></tr>`).join('');
   return `
-    <div class="sheet-head"><div><h2>Lista de precios</h2><p>Precio sugerido a partir del costo total de la receta, más el margen que definas abajo.</p></div></div>
+    <div class="sheet-head"><div><h2>Lista de precios</h2><p>Precio sugerido a partir del costo total de la receta, más el margen que definas abajo. Podés escribir un precio manual en cualquier producto (por ejemplo para redondearlo distinto) — queda fijo hasta que lo vuelvas a poner en automático.</p></div></div>
     <div class="card">
       <div class="pedido-inputs">
         <div class="pedido-item"><label for="markup-menor">Margen por menor (%)</label>${inputCell('markup',0,'menor',state.markup.menor,{type:'number'})}</div>
@@ -1168,8 +1217,8 @@ function recalcAndPatch(){
     setText('prod-'+i+'-costo', fmtMoney(COMP.prodCostoTotal[i]));
     setText('prod-'+i+'-margen', fmtMoney(COMP.prodMargen[i]));
     setText('prod-'+i+'-margenpct', COMP.prodMargenPct[i].toFixed(1)+'%');
-    setText('lp-'+i+'-menor', fmtMoney(COMP.precioMenor[i]));
-    setText('lp-'+i+'-mayor', fmtMoney(COMP.precioMayor[i]));
+    updatePriceCell(i, 'precioMenorOverride', COMP.precioMenorAuto[i], COMP.precioMenor[i]);
+    updatePriceCell(i, 'precioMayorOverride', COMP.precioMayorAuto[i], COMP.precioMayor[i]);
   });
 
   state.stock.forEach((s,i) => {
@@ -1220,6 +1269,7 @@ const ROW_LABEL_FIELD = {
 const FIELD_LABELS = {
   'productos.codigo':'Código', 'productos.nombre':'Nombre', 'productos.segmento':'Segmento', 'productos.personas':'Personas',
   'productos.precioVenta':'Precio de venta', 'productos.estado':'Estado',
+  'productos.precioMenorOverride':'Precio por menor (manual)', 'productos.precioMayorOverride':'Precio por mayor (manual)',
   'ingredientes.codigo':'Código', 'ingredientes.categoria':'Categoría', 'ingredientes.nombre':'Nombre',
   'ingredientes.unidad':'Unidad', 'ingredientes.stockInicial':'Stock inicial',
   'ingredientes.stockMinimo':'Stock mínimo', 'ingredientes.costoUnitario':'Costo unitario',
@@ -1354,6 +1404,15 @@ function rerenderSheet(id){
 }
 const SHEET_FOR_ARR = {compras:'compras', ventas:'ventas', caja:'caja', ingredientes:'ingredientes', receta:'receta', stock:'stock'};
 document.addEventListener('click', e => {
+  const resetPrice = e.target.closest('.price-reset');
+  if (resetPrice){
+    const idx = +resetPrice.dataset.idx, field = resetPrice.dataset.resetfield;
+    state.productos[idx][field] = null;
+    setLastEdit((field === 'precioMenorOverride' ? 'Precio por menor' : 'Precio por mayor') + ' de "' + trimText(rowLabel('productos', idx)) + '" en Lista de precios: volvió a automático');
+    recalcAndPatch();
+    rerenderSheet('precios');
+    return;
+  }
   const chip = e.target.closest('.filter-chip');
   if (chip){
     if (chip.dataset.segfilter !== undefined){
@@ -1400,7 +1459,7 @@ document.addEventListener('click', e => {
     recalcAndPatch(); setLastEdit('Agregó insumo en Stock'); rerenderSheet('stock'); return;
   }
   if (e.target.id === 'addProducto'){
-    state.productos.push({codigo:'',nombre:'',segmento:'',personas:'',precioVenta:0,estado:'Activo'});
+    state.productos.push({codigo:nextProductCode(),nombre:'',segmento:'',personas:'',precioVenta:0,estado:'Activo'});
     recalcAndPatch(); setLastEdit('Agregó producto en Productos');
     rerenderSheet('productos'); rerenderSheet('receta'); rerenderSheet('precios'); return;
   }
