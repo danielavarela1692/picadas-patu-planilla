@@ -713,8 +713,25 @@ function compraCostoUnitarioReal(c, idx){
   return total / unidades;
 }
 
+function productosParaIngrediente(ing){
+  const nombres = [];
+  const seen = new Set();
+  state.receta.forEach(r => {
+    if (!r.nombre) return;
+    const match = findIngredienteForReceta(r.nombre);
+    if (match !== ing) return;
+    sizesList().forEach(sz => {
+      if (seen.has(sz) || num(r.cant[sz]) <= 0) return;
+      seen.add(sz);
+      const p = state.productos.find(pp => pp.codigo === sz);
+      nombres.push(p ? (p.nombre || p.codigo) : sz);
+    });
+  });
+  return nombres.join(', ');
+}
+
 function computeAll(){
-  const c = { ingCosto:[],
+  const c = { ingCosto:[], ingProductos:[],
               recetaCostoBase:[], recetaCosto:[], recetaTotal:{},
               pedidoIngrediente:[],
               prodCostoTotal:[], prodMargen:[], prodMargenPct:[],
@@ -725,6 +742,7 @@ function computeAll(){
 
   state.ingredientes.forEach((ing) => {
     c.ingCosto.push(ingredienteCosto(ing));
+    c.ingProductos.push(productosParaIngrediente(ing));
   });
 
   sizesList().forEach(sz => c.recetaTotal[sz] = 0);
@@ -898,20 +916,40 @@ function renderProductos(){
 
 /* ---- Ingredientes ---- */
 function renderIngredientes(){
-  const rows = state.ingredientes.map((ing,i) => `
+  const catFilter = state.ingredientesCategoriaFilter || '';
+  const categoriaKey = c => (c||'').trim().toLowerCase();
+  const categoriaLabels = new Map();
+  state.ingredientes.forEach(i => {
+    const key = categoriaKey(i.categoria);
+    if (key && !categoriaLabels.has(key)) categoriaLabels.set(key, i.categoria.trim());
+  });
+  const categorias = Array.from(categoriaLabels.entries()).sort((a,b) => a[1].localeCompare(b[1],'es'));
+  const catChips = ['<button class="filter-chip'+(!catFilter?' active':'')+'" data-catfilter="">Todas</button>']
+    .concat(categorias.map(([key,label]) =>
+      `<button class="filter-chip${catFilter===key?' active':''}" data-catfilter="${esc(key)}">${esc(label)}</button>`
+    )).join('');
+
+  const entries = state.ingredientes.map((ing,i) => ({ing,i}))
+    .filter(({ing}) => !catFilter || categoriaKey(ing.categoria) === catFilter);
+
+  const rows = entries.map(({ing,i}) => `
     <tr>
       <td>${inputCell('ingredientes',i,'codigo',ing.codigo,{type:'text'})}</td>
       <td>${inputCell('ingredientes',i,'categoria',ing.categoria,{type:'text'})}</td>
       <td>${inputCell('ingredientes',i,'nombre',ing.nombre,{type:'text'})}</td>
       <td class="center">${inputCell('ingredientes',i,'unidad',ing.unidad,{type:'text'})}</td>
       <td class="num">${ing.costoUnitarioLinked ? computedCell('ing-'+i+'-J', fmtMoney(COMP.ingCosto[i])) : inputCell('ingredientes',i,'costoUnitario',ing.costoUnitario)}</td>
+      <td>${computedCell('ing-'+i+'-prod', COMP.ingProductos[i] ? esc(COMP.ingProductos[i]) : '<span style="color:var(--ink-faint)">—</span>')}</td>
       <td><button class="del-btn" data-del="ingredientes" data-idx="${i}" title="Eliminar fila">✕</button></td>
     </tr>`).join('');
+  const emptyRow = entries.length ? '' : `<tr><td colspan="7" class="center">No hay ingredientes en esta categoría.</td></tr>`;
   return `
-    <div class="sheet-head"><div><h2>Ingredientes + costo</h2><p>Costo unitario de cada insumo. Las filas de packaging/insumos que vienen de compras (bandejas, guantes, pinches, sticker, folleto) actualizan su costo automáticamente con la última compra cargada en la hoja Compras.</p></div></div>
-    <div class="card"><div class="table-wrap"><table>
-      <thead><tr><th>Código</th><th>Categoría</th><th>Ingrediente</th><th>Un.</th><th>Costo unitario</th><th></th></tr></thead>
-      <tbody>${rows}</tbody>
+    <div class="sheet-head"><div><h2>Ingredientes + costo</h2><p>Costo unitario de cada insumo. Las filas de packaging/insumos que vienen de compras (bandejas, guantes, pinches, sticker, folleto) actualizan su costo automáticamente con la última compra cargada en la hoja Compras. La columna "En qué productos" se completa sola según lo que cargues en Receta + costo.</p></div></div>
+    <div class="card">
+    <div class="filter-bar">${catChips}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Código</th><th>Categoría</th><th>Ingrediente</th><th>Un.</th><th>Costo unitario</th><th>En qué productos</th><th></th></tr></thead>
+      <tbody>${rows}${emptyRow}</tbody>
     </table></div>
     <div class="row-actions"><button class="btn primary" id="addIngrediente">+ Agregar ingrediente</button></div>
     </div>`;
@@ -1171,6 +1209,7 @@ function recalcAndPatch(){
 
   state.ingredientes.forEach((ing,i) => {
     if (ing.costoUnitarioLinked) setText('ing-'+i+'-J', fmtMoney(COMP.ingCosto[i]));
+    setHTML('ing-'+i+'-prod', COMP.ingProductos[i] ? esc(COMP.ingProductos[i]) : '<span style="color:var(--ink-faint)">—</span>');
   });
 
   state.receta.forEach((r,i) => {
@@ -1385,6 +1424,11 @@ document.addEventListener('click', e => {
   }
   const chip = e.target.closest('.filter-chip');
   if (chip){
+    if (chip.dataset.catfilter !== undefined){
+      state.ingredientesCategoriaFilter = chip.dataset.catfilter;
+      rerenderSheet('ingredientes');
+      return;
+    }
     if (chip.dataset.segfilter !== undefined){
       state.recetaSegmentFilter = chip.dataset.segfilter;
       state.recetaFilter = '';
@@ -1421,7 +1465,9 @@ document.addEventListener('click', e => {
     recalcAndPatch(); setLastEdit('Agregó movimiento en Caja Empresa'); rerenderSheet('caja'); return;
   }
   if (e.target.id === 'addIngrediente'){
-    state.ingredientes.push({codigo:'',categoria:'',nombre:'',unidad:'g',costoUnitario:0,costoUnitarioLinked:false});
+    const catKey = state.ingredientesCategoriaFilter || '';
+    const existing = catKey && state.ingredientes.find(i => (i.categoria||'').trim().toLowerCase() === catKey);
+    state.ingredientes.push({codigo:'',categoria:existing ? existing.categoria.trim() : catKey,nombre:'',unidad:'g',costoUnitario:0,costoUnitarioLinked:false});
     recalcAndPatch(); setLastEdit('Agregó ingrediente en Ingredientes + costo'); rerenderSheet('ingredientes'); return;
   }
   if (e.target.id === 'addStock'){
