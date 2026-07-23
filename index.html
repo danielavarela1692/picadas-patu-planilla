@@ -1161,10 +1161,18 @@ function renderVentas(){
 }
 
 /* ---- Caja Empresa ---- */
+const CAJA_TIPO_OPTIONS = ['','Venta','Compra'];
+function cajaSubtipoOptions(tipo){
+  if (tipo === 'Venta') return ['','Minorista','Mayorista'];
+  if (tipo === 'Compra') return ['','Materia Prima','Inversión'];
+  return [''];
+}
 function renderCaja(){
   const rows = state.caja.map((m,i) => `
     <tr><td>${inputCell('caja',i,'fecha',m.fecha,{type:'date'})}</td>
       <td>${inputCell('caja',i,'concepto',m.concepto,{type:'text'})}</td>
+      <td>${inputCell('caja',i,'tipo',m.tipo,{type:'select',options:CAJA_TIPO_OPTIONS})}</td>
+      <td>${inputCell('caja',i,'subtipo',m.subtipo,{type:'select',options:cajaSubtipoOptions(m.tipo)})}</td>
       <td class="num">${inputCell('caja',i,'ingreso',m.ingreso)}</td>
       <td class="num">${inputCell('caja',i,'egreso',m.egreso)}</td>
       <td class="num">${computedCell('caja-'+i+'-E', fmtMoney(COMP.cajaSaldo[i]), true)}</td>
@@ -1173,10 +1181,10 @@ function renderCaja(){
     </tr>`).join('');
   const saldoActual = COMP.cajaSaldo.length ? COMP.cajaSaldo[COMP.cajaSaldo.length-1] : 0;
   return `
-    <div class="sheet-head"><div><h2>Caja Empresa</h2><p>Ingresos y egresos. El saldo se recalcula solo, fila por fila.</p></div></div>
+    <div class="sheet-head"><div><h2>Caja Empresa</h2><p>Ingresos y egresos. El saldo se recalcula solo, fila por fila. "Tipo" clasifica el movimiento en Venta o Compra; la categoría de al lado cambia según lo que elijas ahí (Minorista/Mayorista para ventas, Materia Prima/Inversión para compras).</p></div></div>
     <div class="kpis"><div class="kpi"><div class="label">Saldo actual</div><div class="value accent" id="kpiSaldo">${fmtMoney(saldoActual)}</div></div></div>
     <div class="card"><div class="table-wrap"><table>
-      <thead><tr><th>Fecha</th><th>Concepto</th><th>Ingreso</th><th>Egreso</th><th>Saldo</th><th>Observaciones</th><th></th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Categoría</th><th>Ingreso</th><th>Egreso</th><th>Saldo</th><th>Observaciones</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <div class="row-actions"><button class="btn primary" id="addMov">+ Agregar movimiento</button></div>
@@ -1290,7 +1298,7 @@ const FIELD_LABELS = {
   'compras.observaciones':'Observaciones', 'compras.costoUnitarioReal':'Costo unitario real',
   'ventas.fecha':'Fecha', 'ventas.producto':'Producto', 'ventas.cantidad':'Cantidad',
   'ventas.cliente':'Cliente', 'ventas.medioPago':'Medio de pago', 'ventas.importe':'Importe',
-  'caja.fecha':'Fecha', 'caja.concepto':'Concepto', 'caja.ingreso':'Ingreso',
+  'caja.fecha':'Fecha', 'caja.concepto':'Concepto', 'caja.tipo':'Tipo', 'caja.subtipo':'Categoría', 'caja.ingreso':'Ingreso',
   'caja.egreso':'Egreso', 'caja.observaciones':'Observaciones',
   'markup.menor':'Margen por menor (%)', 'markup.mayor':'Margen por mayor (%)'
 };
@@ -1365,6 +1373,13 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (!t.matches('select.cell-input')) return;
   const arrName = t.dataset.arr, idx = +t.dataset.idx, field = t.dataset.field;
+  if (arrName === 'caja' && field === 'tipo'){
+    state.caja[idx].tipo = t.value;
+    state.caja[idx].subtipo = '';
+    recalcAndPatch();
+    rerenderSheet('caja');
+    return;
+  }
   setDeep(state[arrName][idx], field, t.value);
   recalcAndPatch();
 });
@@ -1461,7 +1476,7 @@ document.addEventListener('click', e => {
     recalcAndPatch(); setLastEdit('Agregó fila en Ventas'); rerenderSheet('ventas'); return;
   }
   if (e.target.id === 'addMov'){
-    state.caja.push({fecha:'',concepto:'',ingreso:'',egreso:'',observaciones:''});
+    state.caja.push({fecha:'',concepto:'',tipo:'',subtipo:'',ingreso:'',egreso:'',observaciones:''});
     recalcAndPatch(); setLastEdit('Agregó movimiento en Caja Empresa'); rerenderSheet('caja'); return;
   }
   if (e.target.id === 'addIngrediente'){
